@@ -2,34 +2,41 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>Second Sight</title>
     <meta name="description" content="Think of any Premier League goal since 2014/15. Answer yes or no, and Second Sight will work out which one." />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,800&family=Inter:wght@400;500;600&display=swap" rel="stylesheet" />
+    <link href="https://fonts.googleapis.com/css2?family=Anton&family=Libre+Franklin:wght@500;600;700;800&family=IBM+Plex+Mono:wght@500&family=VT323&display=swap" rel="stylesheet" />
     <link rel="stylesheet" href="style.css" />
     <link rel="manifest" href="manifest.webmanifest" />
     <link rel="icon" href="icons/icon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="icons/apple-touch-icon.png" />
-    <meta name="theme-color" content="#0d0f14" media="(prefers-color-scheme: dark)" />
-    <meta name="theme-color" content="#f6f4fb" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#030806" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black" />
     <meta name="apple-mobile-web-app-title" content="Second Sight" />
   </head>
   <body>
+    <header class="topbar">
+      <div class="topbar-inner">
+        <div class="brand-row">
+          <h1 class="brand">
+            <svg class="eye" viewBox="0 0 48 48" aria-hidden="true">
+              <path d="M4 24c8-12 32-12 40 0-8 12-32 12-40 0Z" />
+              <circle cx="24" cy="24" r="7" />
+              <circle class="pupil" cx="24" cy="24" r="2.6" />
+            </svg>
+            Second <span>Sight</span>
+          </h1>
+          <p class="status">Think of a goal.<br />I’ll find it.</p>
+        </div>
+        <div id="board"></div>
+      </div>
+    </header>
     <main class="shell">
-      <header class="brand">
-        <svg class="eye" viewBox="0 0 48 48" aria-hidden="true">
-          <path d="M4 24c8-12 32-12 40 0-8 12-32 12-40 0Z" />
-          <circle cx="24" cy="24" r="7" />
-          <circle class="pupil" cx="24" cy="24" r="2.6" />
-        </svg>
-        <h1>Second Sight</h1>
-        <p class="tagline">Think of a Premier League goal. I’ll find it.</p>
-      </header>
-      <section id="app" class="card" aria-live="polite">
-        <p class="muted">Loading the goal archive…</p>
+      <section id="app" aria-live="polite">
+        <p class="kicker">Loading the goal archive…</p>
       </section>
       <section id="thinking" class="thinking" hidden></section>
       <footer class="foot">

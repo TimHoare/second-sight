@@ -10,7 +10,7 @@ const engine = E.createEngine(raw);
 
 const browser = await launch({ port: 9341 });
 const ev = browser.evaluate;
-const text = (sel) => ev(`document.querySelector(${JSON.stringify(sel)})?.innerText ?? null`);
+const text = (sel) => ev(`document.querySelector(${JSON.stringify(sel)})?.textContent ?? null`);
 const click = (sel) => ev(`(document.querySelector(${JSON.stringify(sel)}).click(), true)`);
 
 async function waitFor(sel, timeout = 8000) {
@@ -61,7 +61,7 @@ for (let gameNo = 0; gameNo < games; gameNo += 1) {
       continue;
     }
     if (await ev(`!!document.querySelector("[data-guess]")`)) {
-      const shownKey = await ev(`[".goal .player", ".goal .score"].map((s) => document.querySelector(s).innerText).join("|") + "|" + document.querySelector(".goal .when").innerText.split(" · ").slice(0, 2).join("|")`);
+      const shownKey = await ev(`document.querySelector(".goal .player").textContent + "|" + document.querySelector(".goal .score").dataset.scoreline + "|" + document.querySelector(".goal .when").textContent.split(" · ").slice(0, 2).join("|")`);
       const guessed = goalByKey.get(shownKey);
       if (guessed === undefined) throw new Error(`could not identify guessed goal: ${shownKey}`);
       console.log(`  Guess: ${shownKey.replaceAll("|", " · ")}`);

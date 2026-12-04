@@ -1,6 +1,7 @@
 import { applyStep, checkAnswers, createEngine, describeGoal, narrowing, nextMove, posterior, questionCount, rankQuestions, seasonLabel, topGoals } from "./engine/engine.js";
 
 const app = document.getElementById("app");
+const board = document.getElementById("board");
 const thinkingPanel = document.getElementById("thinking");
 const thinkingToggle = document.getElementById("show-thinking");
 const eye = document.querySelector(".eye");
@@ -87,14 +88,13 @@ function shotMap(goal) {
 
 const fmt = (n) => n.toLocaleString("en-GB");
 
-function narrowingLine() {
-  const n = narrowing(state.engine, state.steps);
+function narrowingLine(n) {
   if (state.steps.length === 0) return `<p class="narrow">All <b>${fmt(n.current)}</b> goals are still in play.</p>`;
   const last = state.steps.at(-1);
   const what = last.kind === "guess" ? "That guess" : "That answer";
   const ruled = n.ruledOutLast > 0 ? `${what} ruled out <b>${fmt(n.ruledOutLast)}</b>.` : `${what} didn’t rule any out.`;
   if (n.current === 0) return `<p class="narrow">No goal matches every answer, so one may be off. <b>${fmt(n.allButOne)}</b> match all but one. ${ruled}</p>`;
-  return `<p class="narrow"><b>${fmt(n.current)}</b> goal${n.current === 1 ? "" : "s"} still match every answer. ${ruled}</p>`;
+  return `<p class="narrow"><b>${fmt(n.current)}</b> ${n.current === 1 ? "goal still matches" : "goals still match"} every answer. ${ruled}</p>`;
 }
 
 function narrowingChart() {
@@ -121,13 +121,16 @@ function narrowingChart() {
 
 function goalCard(index) {
   const d = describeGoal(state.engine, index);
+  const g = state.engine.data.goals[index];
+  const { teams } = state.engine.data;
+  const chars = Math.max(6, ...d.player.split(/\s+/).map((w) => w.length));
   return `
     <div class="goal">
-      <p class="player">${esc(d.player)}</p>
+      <p class="player" style="--chars:${chars}">${esc(d.player)}</p>
       <p class="team">for ${esc(d.team)}</p>
-      <p class="score">${esc(d.scoreline)}</p>
+      <p class="score" data-scoreline="${esc(d.scoreline)}" aria-label="${esc(d.scoreline)}"><span>${esc(teams[g.home])}</span><b>${g.homeGoals}-${g.awayGoals}</b><span>${esc(teams[g.away])}</span></p>
       <p class="when">${esc(d.minute)} · ${esc(d.date)} · ${esc(d.season)}</p>
-      <p>${esc(d.detail)}</p>
+      <p class="detail">${esc(d.detail)}</p>
       ${shotMap(d)}
     </div>`;
 }
@@ -143,10 +146,11 @@ function renderIntro() {
   const stats = store.get("second-sight-stats", { played: 0, found: 0, questions: 0 });
   const meta = state.engine.data.meta;
   app.innerHTML = `
-    <p class="center">Think of any Premier League goal from <b>2014/15</b> to ${coverageEnd()}. Not an own goal. Keep it in your head.</p>
-    <p class="center muted">I’ll ask up to ${state.engine.maxQuestions} questions. Answer as best you can. I can cope with the odd wrong answer.</p>
+    <p class="headline">Think of any Premier League goal.</p>
+    <p class="lede">Any goal from <b>2014/15</b> to ${coverageEnd()}. Not an own goal. Keep it in your head.</p>
+    <p class="lede muted">I’ll ask up to ${state.engine.maxQuestions} questions. Answer as best you can. I can cope with the odd wrong answer.</p>
     <div class="stack"><button class="primary" data-action="start">I’ve got one</button></div>
-    ${stats.played ? `<div class="stats"><span>Played <b>${stats.played}</b></span><span>Found <b>${stats.found}</b></span><span>Average <b>${stats.found ? (stats.questions / stats.found).toFixed(1) : "–"}</b> questions</span></div>` : ""}
+    ${stats.played ? `<div class="stats"><div><small>Played</small><span class="led">${stats.played}</span></div><div><small>Found</small><span class="led">${stats.found}</span></div><div><small>Avg questions</small><span class="led">${stats.found ? (stats.questions / stats.found).toFixed(1) : "–"}</span></div></div>` : ""}
   `;
   document.getElementById("coverage").textContent = `${meta.goals.toLocaleString("en-GB")} goals · up to ${formatYmd(meta.latestMatch)}`;
 }
@@ -156,14 +160,29 @@ function formatYmd(n) {
   return new Date(`${s.slice(0, 4)}-${s.slice(4, 6)}-${s.slice(6, 8)}T12:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
 }
 
+function renderBoard() {
+  const max = state.engine.maxQuestions;
+  const playing = state.phase !== "intro" && state.p !== null;
+  const asked = playing ? questionCount(state.steps) : 0;
+  const n = playing ? narrowing(state.engine, state.steps) : null;
+  const left = n ? n.current : state.engine.data.goals.length;
+  const shown = state.phase === "question" ? asked + 1 : asked;
+  const pct = playing ? Math.round(confidence() * 100) : 0;
+  const live = state.phase === "question" || state.phase === "guess";
+  board.innerHTML = `
+    <div class="cells">
+      <div><small>Question</small><span class="led">${shown}/${max}</span></div>
+      <div><small>Goals left</small><span class="led">${fmt(left)}</span></div>
+      <div><small>Confidence</small><span class="led">${pct}%</span></div>
+    </div>
+    <div class="segs" aria-hidden="true">${Array.from({ length: max }, (_, i) => `<i${i < asked ? ' class="on"' : ""}></i>`).join("")}</div>
+    ${live ? narrowingLine(n) : ""}`;
+}
+
 function renderQuestion() {
   const asked = questionCount(state.steps);
-  const pct = Math.round(confidence() * 100);
   app.innerHTML = `
-    <div class="progress"><span>Question ${asked + 1} of ${state.engine.maxQuestions}</span><span>Confidence ${pct}%</span></div>
-    <div class="meter"><span style="width:${Math.max(2, pct)}%"></span></div>
-    ${narrowingLine()}
-    <p class="question">${esc(state.move.question.text)}</p>
+    <p class="question${state.move.question.text.length > 80 ? " long" : state.move.question.text.length > 50 ? " medium" : ""}" data-q="${asked + 1}">${esc(state.move.question.text)}</p>
     <div class="answers">
       <button class="yes" data-answer="0">Yes</button>
       <button class="no" data-answer="4">No</button>
@@ -178,8 +197,7 @@ function renderQuestion() {
 function renderGuess() {
   const asked = questionCount(state.steps);
   app.innerHTML = `
-    <p class="kicker">After ${asked} questions, you’re thinking of…</p>
-    ${narrowingLine()}
+    <p class="kicker">After ${asked} question${asked === 1 ? "" : "s"}, you’re thinking of…</p>
     ${goalCard(state.move.goal)}
     <div class="stack">
       <button class="primary" data-guess="yes">Yes, that’s it!</button>
@@ -193,7 +211,7 @@ function renderGuess() {
 function renderWon() {
   const asked = questionCount(state.steps);
   app.innerHTML = `
-    <p class="kicker">Mind read</p>
+    <p class="kicker">Mind read in</p>
     <p class="big">${asked} question${asked === 1 ? "" : "s"}</p>
     ${goalCard(state.move.goal)}
     ${narrowingChart()}
@@ -211,15 +229,16 @@ function renderLost() {
     const result = checkAnswers(state.engine, state.steps, r.goal);
     check = `
       ${goalCard(r.goal)}
-      <h3 class="center">Your answers vs the data</h3>
-      ${result.wrong.length ? `<ol class="mistakes">${result.wrong.map((w) => `<li><b>Q${w.number}. ${esc(w.question)}</b><br><span class="muted">You said ${esc(w.answer)} · the data says ${esc(w.correct)}</span></li>`).join("")}</ol>` : `<p class="center muted">Every answer matched the data. That one beat me fair and square.</p>`}
-      ${result.unknown ? `<p class="center muted">${result.unknown} answer${result.unknown === 1 ? "" : "s"} couldn’t be checked because the data doesn’t record it.</p>` : ""}
+      <h3 class="section-title">Your answers vs the data</h3>
+      ${result.wrong.length ? `<ol class="mistakes">${result.wrong.map((w) => `<li><b>Q${w.number}. ${esc(w.question)}</b><br><span class="muted">You said ${esc(w.answer)} · the data says ${esc(w.correct)}</span></li>`).join("")}</ol>` : `<p class="muted">Every answer matched the data. That one beat me fair and square.</p>`}
+      ${result.unknown ? `<p class="muted">${result.unknown} answer${result.unknown === 1 ? "" : "s"} couldn’t be checked because the data doesn’t record it.</p>` : ""}
       <div class="stack"><button class="primary" data-action="restart">Play again</button></div>`;
   }
   app.innerHTML = `
-    <p class="kicker">You beat me</p>
+    <p class="kicker">Full time</p>
+    <p class="headline">You beat me.</p>
+    <p class="lede">Which goal was it? I’ll check your answers against the data.</p>
     ${narrowingChart()}
-    <p class="center">Which goal was it? I’ll check your answers against the data.</p>
     ${
       r.goal === null
         ? `<div class="form">
@@ -290,6 +309,7 @@ function render() {
   else if (state.phase === "guess") renderGuess();
   else if (state.phase === "won") renderWon();
   else if (state.phase === "lost") renderLost();
+  renderBoard();
   renderThinking();
 }
 
@@ -405,6 +425,6 @@ fetch("data/goals.json")
     render();
   })
   .catch((error) => {
-    app.innerHTML = `<p class="center">The goal archive didn’t load (${esc(error.message)}). Serve the <code>web</code> folder over HTTP and refresh.</p>`;
+    app.innerHTML = `<p class="lede">The goal archive didn’t load (${esc(error.message)}). Serve the <code>web</code> folder over HTTP and refresh.</p>`;
   });
 
