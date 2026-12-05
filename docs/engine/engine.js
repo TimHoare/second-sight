@@ -133,6 +133,14 @@ function clubHistory(raw) {
   }));
 }
 
+function coverageSpan(data) {
+  const seasons = data.goals.map((g) => g.season);
+  const first = Math.min(...seasons);
+  const last = Math.max(...seasons);
+  const finished = data.goals.some((g) => g.season === last && g.seasonComplete);
+  return finished ? `between ${seasonLabel(first)} and ${seasonLabel(last)}` : `since ${seasonLabel(first)}`;
+}
+
 function clubQuestions(data, q, side) {
   const pick = side === "team" ? (g) => g.team : (g) => g.opponent;
   const info = (g) => data.teamInfo[pick(g)];
@@ -141,6 +149,7 @@ function clubQuestions(data, q, side) {
   const Who = side === "team" ? "Was the scorer playing for" : "Were the opponents";
   const are = side === "team" ? "Are the scorer’s team" : "Are the opponents";
   const prefix = side === "team" ? "club" : "opp-club";
+  const span = coverageSpan(data);
   const group = side === "team" ? "team" : "opponent";
   const grammar = (s) => (side === "team" ? s : s.replace("Was the scorer playing for a", "Were the opponents a"));
   q(`${prefix}:big6`, group, "strict", side === "team" ? "Was the scorer playing for one of the “Big Six” (Arsenal, Chelsea, Liverpool, Man City, Man United or Tottenham)?" : "Were the opponents one of the “Big Six”?", (g) => BIG_SIX.has(data.teams[pick(g)]));
@@ -158,9 +167,9 @@ function clubQuestions(data, q, side) {
   q(`${prefix}:united`, group, "strict", `Does the full name of ${who} include “United”?`, (g) => info(g).fullName.includes("United"));
   q(`${prefix}:city`, group, "strict", `Does the full name of ${who} include “City”?`, (g) => info(g).fullName.includes("City"));
   q(`${prefix}:town-albion`, group, "fuzzy", `Does the full name of ${who} include “Town”, “Albion” or “Wanderers”?`, (g) => /Town|Albion|Wanderers/.test(info(g).fullName));
-  q(`${prefix}:won-league`, group, "strict", `Have ${who} won the Premier League at any point since 2014/15?`, (g) => history(g).champions);
-  q(`${prefix}:ever-present`, group, "fuzzy", `Have ${who} been in the Premier League every season since 2014/15?`, (g) => history(g).everPresent);
-  q(`${prefix}:ever-relegated`, group, "fuzzy", `${are} a club that has been relegated from the Premier League since 2014/15?`, (g) => history(g).relegated);
+  q(`${prefix}:won-league`, group, "strict", `Have ${who} won the Premier League at any point ${span}?`, (g) => history(g).champions);
+  q(`${prefix}:ever-present`, group, "fuzzy", `Have ${who} been in the Premier League every season ${span}?`, (g) => history(g).everPresent);
+  q(`${prefix}:ever-relegated`, group, "fuzzy", `${are} a club that has been relegated from the Premier League ${span}?`, (g) => history(g).relegated);
 }
 
 const outsideBox = (g) => g.x < 83 || g.y < 21 || g.y > 79;
@@ -175,6 +184,7 @@ function buildQuestions(data) {
   const teamName = (t) => data.teams[t] ?? "";
   const list = [];
   const q = (id, group, noise, text, test) => list.push({ id, group, noise, text, test });
+  const span = coverageSpan(data);
 
   q("home", "match", "strict", "Was the scorer’s team playing at home?", (g) => g.side === 0);
   clubQuestions(data, q, "team");
@@ -225,8 +235,8 @@ function buildQuestions(data) {
   q("season-10", "scorer", "fuzzy", "Did the scorer get 10 or more league goals that season?", (g) => when(g.seasonComplete, g.playerSeasonGoals >= 10));
   q("golden-boot", "scorer", "strict", "Was the scorer the Premier League’s top scorer that season?", (g) => when(g.seasonComplete, g.goldenBoot));
   q("only-goal", "scorer", "fuzzy", "Was it the scorer’s only Premier League goal that season?", (g) => when(g.seasonComplete, g.playerSeasonGoals === 1));
-  q("prolific", "scorer", "fuzzy", "Has the scorer scored 50 or more Premier League goals since 2014/15?", (g) => g.playerCareerGoals >= 50);
-  q("centurion", "scorer", "fuzzy", "Has the scorer scored 100 or more Premier League goals since 2014/15?", (g) => g.playerCareerGoals >= 100);
+  q("prolific", "scorer", "fuzzy", `Has the scorer scored 50 or more Premier League goals ${span}?`, (g) => g.playerCareerGoals >= 50);
+  q("centurion", "scorer", "fuzzy", `Has the scorer scored 100 or more Premier League goals ${span}?`, (g) => g.playerCareerGoals >= 100);
 
   q("head", "technique", "strict", "Was it a header?", (g) => when(g.body >= 0, g.body === 2));
   q("left", "technique", "fuzzy", "Was it scored with the left foot?", (g) => when(g.body >= 0, g.body === 1));
