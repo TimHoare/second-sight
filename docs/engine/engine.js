@@ -210,8 +210,8 @@ function buildQuestions(data) {
   q("go-ahead", "state", "strict", "Was the score level just before it, so the goal put the scorer’s team in front?", (g) => when(knownState(g), g.scoreFor === g.scoreAgainst));
   q("extend", "state", "strict", "Were the scorer’s team already winning when it went in?", (g) => when(knownState(g), g.scoreFor > g.scoreAgainst));
   q("consolation", "state", "fuzzy", "Were the scorer’s team two or more goals behind when it went in?", (g) => when(knownState(g), g.scoreAgainst - g.scoreFor >= 2));
-  q("winner", "state", "strict", "Was it the winning goal (the one that put them ahead for good in a game they won)?", (g) => when(knownState(g) && knownFinal(g), winningGoal(g)));
-  q("late-winner", "state", "strict", "Was it a late winner (the winning goal, scored in the 80th minute or later)?", (g) => when(knownState(g) && knownFinal(g), winningGoal(g) && g.minute >= 80 && g.period !== 1));
+  q("winner", "state", "strict", "Was it the winning goal? (In a 3–1 win, that’s the team’s 2nd goal. In a 2–0, it’s the 1st.)", (g) => when(knownState(g) && knownFinal(g), winningGoal(g)));
+  q("late-winner", "state", "strict", "Was it a winning goal scored in the 80th minute or later? (In a 3–1 win, the winning goal is the team’s 2nd.)", (g) => when(knownState(g) && knownFinal(g), winningGoal(g) && g.minute >= 80 && g.period !== 1));
 
   q("brace", "scorer", "strict", "Did the scorer score at least twice in that match?", (g) => g.playerGoalsInMatch >= 2);
   q("hattrick", "scorer", "strict", "Did the scorer get a hat-trick (or more) in that match?", (g) => g.playerGoalsInMatch >= 3);
