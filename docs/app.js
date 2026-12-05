@@ -208,6 +208,39 @@ function renderGuess() {
   `;
 }
 
+const MARKS = { match: "✓", wrong: "✗", unrecorded: "–", skipped: "–" };
+
+function answerCheck(goal, won) {
+  const { rows, wrong, unknown } = checkAnswers(state.engine, state.steps, goal);
+  const checked = rows.length - unknown - rows.filter((r) => r.verdict === "skipped").length;
+  const matched = checked - wrong.length;
+  const summary = !rows.length
+    ? ""
+    : !checked
+      ? "None of your answers could be checked against the data."
+      : !wrong.length
+      ? `All ${checked} answer${checked === 1 ? "" : "s"} the data could check matched it.${won ? "" : " That one beat me fair and square."}`
+      : `${matched} of ${checked} answers matched the data. ${wrong.length === 1 ? `Q${wrong[0].number} didn’t` : `${wrong.length} didn’t`}${won ? ", but I got there anyway." : ", which sent me the wrong way."}`;
+  return `
+    <h3 class="section-title">Your answers vs the data</h3>
+    <p class="check-summary">${summary}</p>
+    <ol class="answer-check">${rows
+      .map(
+        (r) => `<li class="${r.verdict}"><span class="mark" aria-hidden="true">${MARKS[r.verdict]}</span><div><p class="cq"><b>Q${r.number}</b> ${esc(r.question)}</p><p class="ca">You said ${esc(r.answer)} · Data says ${esc(r.data)}</p></div></li>`,
+      )
+      .join("")}</ol>`;
+}
+
+function fitTag(goal) {
+  const { wrong } = checkAnswers(state.engine, state.steps, goal);
+  const scorer = state.engine.data.goals[goal].player;
+  const wrongScorer = state.steps.some((s) => s.kind === "guess" && s.answer === "same-player" && state.engine.data.goals[s.goal].player !== scorer);
+  const misses = wrong.map((w) => `Q${w.number}`);
+  if (wrongScorer) misses.push("scorer");
+  if (!misses.length) return `<span class="fit ok">fits every answer</span>`;
+  return `<span class="fit off">${misses.length} off: ${misses.join(", ")}</span>`;
+}
+
 function renderWon() {
   const asked = questionCount(state.steps);
   app.innerHTML = `
@@ -216,6 +249,7 @@ function renderWon() {
     ${goalCard(state.move.goal)}
     ${narrowingChart()}
     <div class="stack"><button class="primary" data-action="restart">Play again</button></div>
+    ${answerCheck(state.move.goal, true)}
   `;
 }
 
@@ -226,12 +260,9 @@ function renderLost() {
   const goals = r.player === null || r.season === null ? [] : state.engine.data.goals.filter((g) => g.player === r.player && g.season === r.season);
   let check = "";
   if (r.goal !== null) {
-    const result = checkAnswers(state.engine, state.steps, r.goal);
     check = `
       ${goalCard(r.goal)}
-      <h3 class="section-title">Your answers vs the data</h3>
-      ${result.wrong.length ? `<ol class="mistakes">${result.wrong.map((w) => `<li><b>Q${w.number}. ${esc(w.question)}</b><br><span class="muted">You said ${esc(w.answer)} · the data says ${esc(w.correct)}</span></li>`).join("")}</ol>` : `<p class="muted">Every answer matched the data. That one beat me fair and square.</p>`}
-      ${result.unknown ? `<p class="muted">${result.unknown} answer${result.unknown === 1 ? "" : "s"} couldn’t be checked because the data doesn’t record it.</p>` : ""}
+      ${answerCheck(r.goal, false)}
       <div class="stack"><button class="primary" data-action="restart">Play again</button></div>`;
   }
   app.innerHTML = `
@@ -295,10 +326,10 @@ function renderThinking() {
     <ol>${top
       .map((t) => {
         const d = describeGoal(state.engine, t.goal);
-        return `<li><span class="bar" style="width:${Math.max(2, Math.round(t.p * 120))}px"></span>${(t.p * 100).toFixed(t.p < 0.01 ? 2 : 1)}% · ${esc(d.player)} · ${esc(d.scoreline)} · ${esc(d.minute)} · ${esc(d.date)}</li>`;
+        return `<li><span class="bar" style="width:${Math.max(2, Math.round(t.p * 120))}px"></span>${(t.p * 100).toFixed(t.p < 0.01 ? 2 : 1)}% · ${esc(d.player)} · ${esc(d.scoreline)} · ${esc(d.minute)} · ${esc(d.date)} ${fitTag(t.goal)}</li>`;
       })
       .join("")}</ol>
-    <p class="muted">About ${Math.max(1, Math.round(effectiveCandidates(state.p))).toLocaleString("en-GB")} goals still in the running.</p>
+    ${((n) => `<p class="muted">About ${n.toLocaleString("en-GB")} goal${n === 1 ? "" : "s"} still in the running.</p>`)(Math.max(1, Math.round(effectiveCandidates(state.p))))}
     ${next.length ? `<h2>Best next questions</h2><ol>${next.map((n) => `<li>${esc(n.question.text)} <span class="muted">(${n.gain.toFixed(2)} bits, ${Math.round(n.yesMass * 100)}% yes)</span></li>`).join("")}</ol>` : ""}
   `;
 }

@@ -21,15 +21,18 @@ function rng(seed) {
   };
 }
 
+const HEDGE_RATE = { strict: 0.1, fuzzy: 0.35, hazy: 0.5 };
+
 let errorScale = 1;
 
 function answerFor(truthValue, noise, answerer, random, dontKnowLeft) {
-  if (truthValue === null) return dontKnowLeft > 0 ? 2 : random() < 0.5 ? 0 : 4;
+  const hedges = answerer === "hedger" && random() < HEDGE_RATE[noise];
+  if (truthValue === null) return dontKnowLeft > 0 ? 2 : random() < 0.5 ? (hedges ? 1 : 0) : hedges ? 3 : 4;
   if (answerer === "perfect") return truthValue ? 0 : 4;
   const rates = ERROR_RATES[noise];
   if (dontKnowLeft > 0 && random() < Math.min(1, rates.dontKnow * errorScale)) return 2;
   const flipped = random() < Math.min(0.5, rates.flip * errorScale) ? !truthValue : truthValue;
-  return flipped ? 0 : 4;
+  return flipped ? (hedges ? 1 : 0) : hedges ? 3 : 4;
 }
 
 function playMine(engine, secret, answerer, random, mode) {

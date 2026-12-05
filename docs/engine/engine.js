@@ -10,7 +10,6 @@ const NOISE = {
   fuzzy: { yes: [0.7, 0.16, 0.07, 0.05, 0.02], no: [0.02, 0.05, 0.07, 0.16, 0.7] },
   hazy: { yes: [0.55, 0.18, 0.15, 0.08, 0.04], no: [0.04, 0.08, 0.15, 0.18, 0.55] },
 };
-const UNKNOWN_LIKELIHOOD = [0.2, 0.2, 0.2, 0.2, 0.2];
 
 const BIG_SIX = new Set(["Arsenal", "Chelsea", "Liverpool", "Man City", "Man United", "Tottenham"]);
 export const NAME_FAMILIES = ["player", "assist", "match", "team", "opp", "final"];
@@ -367,7 +366,7 @@ export function truth(engine, id, goalIndex) {
 
 export function likelihoods(noise) {
   const model = NOISE[noise] ?? NOISE.strict;
-  return { yes: model.yes, no: model.no, unknown: UNKNOWN_LIKELIHOOD };
+  return { yes: model.yes, no: model.no, unknown: model.yes.map((y, i) => (y + model.no[i]) / 2) };
 }
 
 export function posterior(engine, steps) {
@@ -557,20 +556,16 @@ export function narrowing(engine, steps) {
 }
 
 export function checkAnswers(engine, steps, goalIndex) {
-  const wrong = [];
-  let unknown = 0;
-  let number = 0;
+  const rows = [];
   for (const step of steps) {
     if (step.kind !== "question") continue;
-    number += 1;
-    if (step.answer === DONT_KNOW) continue;
+    const number = rows.length + 1;
+    const question = resolveQuestion(engine, step.id).text;
+    const answer = ANSWERS[step.answer];
     const t = truth(engine, step.id, goalIndex);
-    if (t === null) {
-      unknown += 1;
-      continue;
-    }
-    const saidYes = step.answer <= PROBABLY;
-    if (saidYes !== t) wrong.push({ number, question: resolveQuestion(engine, step.id).text, answer: ANSWERS[step.answer], correct: t ? "Yes" : "No" });
+    const data = t === null ? "Not recorded" : t ? "Yes" : "No";
+    const verdict = step.answer === DONT_KNOW ? "skipped" : t === null ? "unrecorded" : (step.answer <= PROBABLY) === t ? "match" : "wrong";
+    rows.push({ number, question, answer, data, verdict });
   }
-  return { wrong, unknown };
+  return { rows, wrong: rows.filter((r) => r.verdict === "wrong"), unknown: rows.filter((r) => r.verdict === "unrecorded").length };
 }
