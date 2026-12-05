@@ -22,7 +22,7 @@ FPL_BASE = "https://raw.githubusercontent.com/vaastav/Fantasy-Premier-League/mas
 FPL_SEASONS = ["2016-17", "2017-18", "2018-19", "2019-20", "2020-21", "2021-22", "2022-23", "2023-24", "2024-25"]
 LAST_TRUSTED_MIRROR_SEASON = 2024
 FCI_BASE = "https://raw.githubusercontent.com/olbauday/FPL-Core-Insights/main/data"
-FCI_SEASONS = [2025, 2026]
+FCI_SEASONS = [2025]
 OPENFOOTBALL_BASE = "https://raw.githubusercontent.com/openfootball/england/master"
 
 TEAM_ALIASES = {

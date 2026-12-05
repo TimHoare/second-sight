@@ -1,6 +1,6 @@
 # Second Sight
 
-Think of any Premier League goal from 2014/15 to now. Answer yes or no. It works out which goal you mean, usually in about 14 questions.
+Think of any Premier League goal from 2014/15 to 2025/26. Answer yes or no. It works out which goal you mean, usually in about 14 questions.
 
 Inspired by [Dark Arts](https://connectxi.live/dark-arts) from Connect XI.
 
@@ -14,18 +14,18 @@ It's a Bayesian "20 questions":
 - It never asks for names. "Was it Salah?" or "Did they play for Arsenal?" only ever appear as its final guess. Instead it describes things: the club's region, shirt colour, league history, the scoreline, the game state when the goal went in, how it was scored, and the scorer's position and season.
 - It guesses once one goal reaches 85% confidence. When it runs out of questions, it gets three final guesses.
 
-There are about 12,700 goals (own goals not included), so any yes/no strategy needs at least log₂(12,700) ≈ 13.6 questions on average. In simulation it averages about 14.2 with perfect answers. With realistic mistakes, it solves about 95% of games within 21 questions.
+There are about 12,300 goals (own goals not included), so any yes/no strategy needs at least log₂(12,300) ≈ 13.6 questions on average. In simulation it averages about 14.2 with perfect answers. With realistic mistakes, it solves about 95% of games within 21 questions.
 
 ## Data
 
 `pipeline/build_dataset.py` builds `docs/data/goals.json` from:
 
 - **Understat** shot data for 2014/15 to 2024/25, via the [worldfootballR_data](https://github.com/JaseZiv/worldfootballR_data/releases/tag/understat_shots) archive.
-- **FotMob** shot data from 2025/26 onwards, via the [FPL-Core-Insights](https://github.com/olbauday/FPL-Core-Insights) dataset, which updates twice a day.
+- **FotMob** shot data for 2025/26, via the [FPL-Core-Insights](https://github.com/olbauday/FPL-Core-Insights) dataset. Seasons are only added once they finish, by adding them to `FCI_SEASONS`.
 - **[openfootball](https://github.com/openfootball/england)** results and goal lists, to check scores and place own goals.
 - **Player positions** from the [vaastav/Fantasy-Premier-League](https://github.com/vaastav/Fantasy-Premier-League) archive, and from FPL-Core-Insights for newer seasons.
 
-For 2025/26 onwards:
+For 2025/26 and later seasons:
 
 - FotMob's shot positions are converted to the same coordinates as Understat's: `x = 100 − start_x` and `y = 100 − start_y`.
 - Scores come from openfootball where it has the match, because the FotMob file has at least one wrong score.
@@ -39,7 +39,7 @@ The build replays each match in shot order to get the score before every goal, a
 ```bash
 uv venv .venv && uv pip install --python .venv/bin/python -r pipeline/requirements.txt
 .venv/bin/python pipeline/build_dataset.py            # cached downloads in data/raw
-.venv/bin/python pipeline/build_dataset.py --refresh  # download everything again, including the latest gameweeks
+.venv/bin/python pipeline/build_dataset.py --refresh  # download everything again
 ```
 
 ## Run locally
