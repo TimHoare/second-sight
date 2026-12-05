@@ -4,6 +4,7 @@ import html
 import json
 import re
 import unicodedata
+import urllib.error
 import urllib.request
 from collections import Counter, defaultdict
 from datetime import date
@@ -20,6 +21,9 @@ UNDERSTAT_RDS_URL = "https://github.com/JaseZiv/worldfootballR_data/releases/dow
 FPL_BASE = "https://raw.githubusercontent.com/vaastav/Fantasy-Premier-League/master/data"
 FPL_SEASONS = ["2016-17", "2017-18", "2018-19", "2019-20", "2020-21", "2021-22", "2022-23", "2023-24", "2024-25"]
 LAST_TRUSTED_MIRROR_SEASON = 2024
+FCI_BASE = "https://raw.githubusercontent.com/olbauday/FPL-Core-Insights/main/data"
+FCI_SEASONS = [2025, 2026]
+OPENFOOTBALL_BASE = "https://raw.githubusercontent.com/openfootball/england/master"
 
 TEAM_ALIASES = {
     "Manchester City": "Man City",
@@ -45,6 +49,8 @@ TEAM_ALIASES = {
     "Norwich City": "Norwich",
     "Huddersfield Town": "Huddersfield",
     "QPR": "Queens Park Rangers",
+    "Tottenham Hotspur": "Tottenham",
+    "West Ham United": "West Ham",
 }
 
 SITUATION = {"OpenPlay": 0, "FromCorner": 1, "SetPiece": 2, "DirectFreekick": 3, "Penalty": 4}
@@ -63,9 +69,12 @@ LAST_ACTION = {
 }
 LAST_ACTION_OTHER = 8
 POSITION = {1: 0, 2: 1, 3: 2, 4: 3}
+FCI_POSITION = {"Goalkeeper": 0, "Defender": 1, "Midfielder": 2, "Forward": 3}
+FCI_SITUATION = {"assisted": 0, "regular": 0, "fast-break": 0, "corner": 1, "set-piece": 2, "throw-in-set-piece": 2, "free-kick": 3, "penalty": 4}
+FCI_BODY = {"right-foot": 0, "left-foot": 1, "head": 2, "other": 3}
 POINT_DEDUCTIONS = {2023: {"Everton": 8, "Nottingham Forest": 4}}
 PROMOTED_INTO_2014 = {"Leicester", "Burnley", "Queens Park Rangers"}
-KNOWN_CHAMPIONS = {2014: "Chelsea", 2015: "Leicester", 2016: "Chelsea", 2017: "Man City", 2018: "Man City", 2019: "Liverpool", 2020: "Man City", 2021: "Man City", 2022: "Man City", 2023: "Man City", 2024: "Liverpool"}
+KNOWN_CHAMPIONS = {2014: "Chelsea", 2015: "Leicester", 2016: "Chelsea", 2017: "Man City", 2018: "Man City", 2019: "Liverpool", 2020: "Man City", 2021: "Man City", 2022: "Man City", 2023: "Man City", 2024: "Liverpool", 2025: "Arsenal"}
 
 TEAM_INFO = {
     "Arsenal": ("Arsenal", "London", "red", False),
@@ -107,13 +116,15 @@ TEAM_INFO = {
 }
 
 SOURCES = [
-    "Understat shot data (via the worldfootballR_data archive)",
-    "Player positions from the vaastav/Fantasy-Premier-League archive",
+    "Understat to 2024/25 (https://github.com/JaseZiv/worldfootballR_data)",
+    "FotMob from 2025/26, via FPL-Core-Insights (https://github.com/olbauday/FPL-Core-Insights)",
+    "openfootball (https://github.com/openfootball/england)",
+    "FPL positions (https://github.com/vaastav/Fantasy-Premier-League)",
 ]
 
 
 def team(name):
-    name = html.unescape(name)
+    name = re.sub(r"\s+A?FC$", "", html.unescape(name).strip())
     return TEAM_ALIASES.get(name, name)
 
 
@@ -124,14 +135,19 @@ def norm(name):
     return re.sub(r"[^a-z ]", "", text.lower().replace("-", " ")).split()
 
 
-def download(url, path, refresh):
+def download(url, path, refresh, optional=False):
     if path.exists() and not refresh:
         return
     path.parent.mkdir(parents=True, exist_ok=True)
     print(f"downloading {url}")
-    request = urllib.request.Request(url, headers={"User-Agent": "second-sight dataset builder"})
-    with urllib.request.urlopen(request) as response:
-        path.write_bytes(response.read())
+    request = urllib.request.Request(url.replace(" ", "%20"), headers={"User-Agent": "second-sight dataset builder"})
+    try:
+        with urllib.request.urlopen(request) as response:
+            path.write_bytes(response.read())
+    except urllib.error.HTTPError as error:
+        if not optional or error.code != 404:
+            raise
+        path.write_text("")
 
 
 def fetch_sources(refresh):
@@ -141,6 +157,16 @@ def fetch_sources(refresh):
         download(f"{FPL_BASE}/{season}/players_raw.csv", RAW / "fpl" / f"players_raw_{season}.csv", refresh)
         if season >= "2019-20":
             download(f"{FPL_BASE}/{season}/teams.csv", RAW / "fpl" / f"teams_{season}.csv", refresh)
+    for season in FCI_SEASONS:
+        key = f"{season}-{season + 1}"
+        folder = RAW / "fci" / key
+        for name in ["players.csv", "teams.csv"]:
+            download(f"{FCI_BASE}/{key}/{name}", folder / name, refresh)
+        for gw in range(1, 39):
+            for name in ["matches.csv", "shots.csv", "playermatchstats.csv"]:
+                download(f"{FCI_BASE}/{key}/By Gameweek/GW{gw}/{name}", folder / f"GW{gw}" / name, refresh, optional=True)
+        download(f"{OPENFOOTBALL_BASE}/{fpl_season_key(season)}/1-premierleague-full.txt", RAW / "openfootball" / f"{season}.txt", refresh, optional=True)
+        download(f"{OPENFOOTBALL_BASE}/{fpl_season_key(season)}/1-premierleague.txt", RAW / "openfootball" / f"{season}-results.txt", refresh, optional=True)
 
 
 def load_understat():
@@ -294,6 +320,229 @@ def finish_player_counts(match_goals):
         seen[(g["p"], g["side"])] += 1
         g["pg"] = totals[(g["p"], g["side"])]
         g["pn"] = seen[(g["p"], g["side"])]
+
+
+OPENFOOTBALL_MATCH = re.compile(r"^\s+(?:\d\d:\d\d\s+)?(\S.*?)\s+v\s+(\S.*?)\s+(\d+)-(\d+)(?:\s+\(\d+-\d+\))?\s*$")
+OPENFOOTBALL_GOAL = re.compile(r"(\d+)(?:\+(\d+))?'(?:\((p|og)\))?")
+
+
+def load_openfootball(season):
+    results = {}
+    for path in [RAW / "openfootball" / f"{season}-results.txt", RAW / "openfootball" / f"{season}.txt"]:
+        if not path.exists():
+            continue
+        lines = path.read_text(encoding="utf-8").splitlines()
+        i = 0
+        while i < len(lines):
+            m = OPENFOOTBALL_MATCH.match(lines[i])
+            i += 1
+            if not m:
+                continue
+            key = (team(m.group(1)), team(m.group(2)))
+            hg, ag = int(m.group(3)), int(m.group(4))
+            entry = {"hg": hg, "ag": ag, "goals": None}
+            if i < len(lines) and lines[i].strip().startswith("("):
+                text, depth = "", 0
+                while i < len(lines):
+                    text += " " + lines[i].strip()
+                    depth += lines[i].count("(") - lines[i].count(")")
+                    i += 1
+                    if depth <= 0:
+                        break
+                text = text.strip()[1:-1]
+                parts = text.split(";") if ";" in text else ([text, ""] if hg > 0 else ["", text])
+                goals = []
+                for side, part in enumerate(parts[:2]):
+                    for g in OPENFOOTBALL_GOAL.finditer(part):
+                        minute, added = int(g.group(1)), int(g.group(2) or 0)
+                        goals.append({"side": side, "min": minute + added, "per": 1 if minute <= 45 else 2, "kind": g.group(3)})
+                if sum(1 for g in goals if g["side"] == 0) == hg and sum(1 for g in goals if g["side"] == 1) == ag:
+                    entry["goals"] = goals
+                else:
+                    print(f"warning: openfootball {season} {key} goal list does not add up to {hg}-{ag}")
+            previous = results.get(key)
+            if previous is None or entry["goals"] is not None:
+                results[key] = entry
+    return results
+
+
+def read_csv(path):
+    if not path.exists() or path.stat().st_size == 0:
+        return []
+    with open(path, encoding="utf-8") as f:
+        return list(csv.DictReader(f))
+
+
+def fpl_display_name(row):
+    first, second = row["first_name"].split(), row["second_name"].split()
+    web = row["web_name"].split(".")[-1].strip()
+    web_tokens = norm(web)
+    if len(first) + len(second) <= 2:
+        return " ".join(first + second)
+    if len(web_tokens) > 1 and web_tokens[0] in norm(row["first_name"]):
+        return web
+    if len(web_tokens) == 1 and web_tokens[0] in norm(row["second_name"]):
+        return f"{first[0]} {web}"
+    if len(web_tokens) == 1 and web_tokens[0] in norm(row["first_name"]):
+        return " ".join(first) if len(first) > 1 else f"{first[0]} {second[0]}"
+    return " ".join(first + second) if len(first) + len(second) <= 3 else web
+
+
+def fci_player_matcher(goals, players, matches, teams):
+    recent = {}
+    for g in goals:
+        m = matches[g["m"]]
+        season = season_of(m["date"])
+        if season >= 2019:
+            recent[g["p"]] = (season, teams.names[m["home"] if g["side"] == 0 else m["away"]])
+    candidates = [(p, norm(players.names[p]), info) for p, info in recent.items()]
+    chosen = {}
+
+    def match(row, team_name):
+        code = row["player_code"]
+        if code in chosen:
+            return chosen[code]
+        cand = {
+            "full": norm(f'{row["first_name"]} {row["second_name"]}'),
+            "first": norm(row["first_name"]),
+            "second": norm(row["second_name"]),
+            "web": [t for t in norm(row["web_name"].replace(".", " ")) if len(t) > 1],
+        }
+        scored = []
+        for p, tokens, (season, last_team) in candidates:
+            score = name_score(tokens, cand)
+            same_team = last_team == team_name
+            if score >= 3 or (score >= 2 and same_team):
+                overlap = len(set(tokens) & (set(cand["full"]) | set(cand["web"])))
+                scored.append((score + (0.5 if same_team else 0), overlap, season, p))
+        scored.sort(reverse=True)
+        if scored and (len(scored) == 1 or scored[0][:2] > scored[1][:2]):
+            chosen[code] = players.names[scored[0][3]]
+            return chosen[code]
+        name = fpl_display_name(row)
+        chosen[code] = PLAYER_ALIASES.get(name, name)
+        return chosen[code]
+
+    return match, chosen
+
+
+def fill_missing_scorers(events, scored, fpl_players, team_names, sides, stats):
+    credited = Counter(e["row"]["player_id"] and str(int(float(e["row"]["player_id"]))) for e in events if e["row"] and not e["own"])
+    for side in (0, 1):
+        missing = [e for e in events if e["side"] == side and not e["own"] and e["row"] is not None and e["fpl"] is None]
+        if not missing:
+            continue
+        leftover = [p for p, n in scored.items() if n > credited[p] and p in fpl_players and team_names.get(fpl_players[p]["team_code"]) == sides[side]]
+        if len(leftover) == 1 and scored[leftover[0]] - credited[leftover[0]] >= len(missing):
+            for e in missing:
+                e["fpl"] = fpl_players[leftover[0]]
+            stats["scorer filled from match stats"] += len(missing)
+
+
+def build_from_fci(season, teams, players, existing_goals, existing_matches):
+    folder = RAW / "fci" / f"{season}-{season + 1}"
+    team_names = {r["code"]: team(r["name"]) for r in read_csv(folder / "teams.csv")}
+    fpl_players = {str(int(float(r["player_id"]))): r for r in read_csv(folder / "players.csv")}
+    fixtures, shots = {}, {}
+    scorers = defaultdict(Counter)
+    for gw in range(1, 39):
+        for r in read_csv(folder / f"GW{gw}" / "playermatchstats.csv"):
+            if "-prem-" in r["match_id"] and r["goals"] and float(r["goals"]) > 0:
+                scorers[r["match_id"]][str(int(float(r["player_id"])))] = int(float(r["goals"]))
+        for r in read_csv(folder / f"GW{gw}" / "matches.csv"):
+            if "-prem-" in r["match_id"] and r["finished"] == "True":
+                fixtures[r["match_id"]] = r
+        for r in read_csv(folder / f"GW{gw}" / "shots.csv"):
+            if "-prem-" in r["match_id"]:
+                shots[(r["match_id"], int(float(r["shot_index"])))] = r
+    by_match = defaultdict(list)
+    for (match_id, _), r in shots.items():
+        if r["outcome"] in ("goal", "ownGoal"):
+            by_match[match_id].append(r)
+    openfootball = load_openfootball(season)
+    match_player, chosen = fci_player_matcher(existing_goals, players, existing_matches, teams)
+    matches, goals = [], []
+    stats = Counter()
+    for match_id, fx in sorted(fixtures.items(), key=lambda kv: kv[1]["kickoff_time"]):
+        home_name = team_names[str(int(float(fx["home_team"])))]
+        away_name = team_names[str(int(float(fx["away_team"])))]
+        hg, ag = int(float(fx["home_score"])), int(float(fx["away_score"]))
+        reference = openfootball.get((home_name, away_name))
+        if reference and (reference["hg"], reference["ag"]) != (hg, ag):
+            print(f"warning: {season} {home_name} v {away_name}: FotMob score {hg}-{ag}, openfootball {reference['hg']}-{reference['ag']}; using openfootball")
+            hg, ag = reference["hg"], reference["ag"]
+            stats["score corrected"] += 1
+        home, away = teams.add(home_name), teams.add(away_name)
+        match_index = len(existing_matches) + len(matches)
+        datekey = int(fx["kickoff_time"][:10].replace("-", ""))
+        matches.append({"date": datekey, "home": home, "away": away, "hg": hg, "ag": ag})
+        events = []
+        for r in by_match.get(match_id, []):
+            side = 0 if r["is_home"] == "True" else 1
+            minute, added = int(float(r["minute"])), int(float(r["added_time"] or 0))
+            row = fpl_players.get(str(int(float(r["player_id"])))) if r["player_id"] else None
+            shooter_team = team_names.get(row["team_code"]) if row else None
+            plays_for_opponents = shooter_team is not None and shooter_team == (home_name, away_name)[1 - side]
+            events.append({"side": side, "min": minute + added, "per": 1 if minute <= 45 else 2, "own": r["outcome"] == "ownGoal", "switched": plays_for_opponents, "row": r, "fpl": row, "index": int(float(r["shot_index"]))})
+        if reference and reference["goals"] is not None:
+            listed = Counter((g["side"], g["min"]) for g in reference["goals"] if g["kind"] != "og")
+            for e in events:
+                if e["own"] and not e["switched"] and listed[(e["side"], e["min"])] > 0:
+                    e["own"] = False
+                    stats["own goal relabelled"] += 1
+            events = [e for e in events if not e["own"]]
+            for g in reference["goals"]:
+                if g["kind"] == "og":
+                    events.append({"side": g["side"], "min": g["min"], "per": g["per"], "own": True, "row": None, "fpl": None, "index": 0})
+        else:
+            for e in events:
+                e["own"] = e["own"] or e["switched"]
+        fill_missing_scorers(events, scorers[match_id], fpl_players, team_names, (home_name, away_name), stats)
+        events.sort(key=lambda e: (e["per"], e["min"], e["index"]))
+        score = [0, 0]
+        match_goals = []
+        for e in events:
+            before = list(score)
+            score[e["side"]] += 1
+            if e["own"]:
+                stats["own goals"] += 1
+                continue
+            r, row = e["row"], e["fpl"]
+            scoring_team = (home_name, away_name)[e["side"]]
+            if row is None:
+                stats["unknown player"] += 1
+                continue
+            name = match_player(row, scoring_team)
+            match_goals.append(
+                {
+                    "m": match_index,
+                    "side": e["side"],
+                    "min": e["min"],
+                    "per": e["per"],
+                    "clock": display_clock(e["min"], e["per"]),
+                    "p": players.add(name),
+                    "ast": -2,
+                    "sit": FCI_SITUATION.get(r["situation"], -1),
+                    "body": FCI_BODY.get(r["body_part"], -1),
+                    "la": -1,
+                    "xg": int(round(float(r["xg"]) * 100)) if r["xg"] else -1,
+                    "x": int(round(100 - float(r["start_x"]))) if r["start_x"] else -1,
+                    "y": int(round(100 - float(r["start_y"]))) if r["start_y"] else -1,
+                    "bf": before[e["side"]],
+                    "ba": before[1 - e["side"]],
+                    "src": 1,
+                    "pos": FCI_POSITION.get(row["position"], -1),
+                }
+            )
+        if score != [hg, ag]:
+            print(f"warning: {season} {home_name} v {away_name}: goals replay to {score[0]}-{score[1]}, final {hg}-{ag}")
+            stats["replay mismatch"] += 1
+        finish_player_counts(match_goals)
+        goals.extend(match_goals)
+    stats["matches"] = len(matches)
+    stats["goals"] = len(goals)
+    stats["openfootball matches"] = sum(1 for m in matches if (teams.names[m["home"]], teams.names[m["away"]]) in openfootball)
+    return matches, goals, stats, chosen
 
 
 def load_fpl_teams():
@@ -452,10 +701,17 @@ def main():
     cutoff = max(m["date"] for m in matches)
     print(f"understat archive: {len(matches)} matches, {len(goals)} goals, last match {cutoff}")
 
-    goals.sort(key=lambda g: (matches[g["m"]]["date"], g["m"], g["bf"] + g["ba"]))
-    current_season = season_of(max(m["date"] for m in matches))
     position_stats = assign_positions(goals, players, teams, matches)
     print(f"positions: {dict(position_stats)}")
+    known_players = set(players.names)
+    for season in FCI_SEASONS:
+        new_matches, new_goals, stats, chosen = build_from_fci(season, teams, players, goals, matches)
+        matches.extend(new_matches)
+        goals.extend(new_goals)
+        names = Counter(chosen.values())
+        print(f"fotmob {season}: {dict(stats)}; scorers matched to earlier seasons {sum(1 for n in names if n in known_players)}, new {sum(1 for n in names if n not in known_players)}")
+    goals.sort(key=lambda g: (matches[g["m"]]["date"], g["m"], g["bf"] + g["ba"]))
+    current_season = season_of(max(m["date"] for m in matches))
     tables = league_tables(matches, teams, current_season)
 
     keep_matches = sorted({g["m"] for g in goals} | {i for i, m in enumerate(matches)})
@@ -472,7 +728,7 @@ def main():
                 "body": ["right foot", "left foot", "head", "other"],
                 "lastAction": ["pass", "cross", "through ball", "dribble", "rebound", "knock-down", "chipped pass", "set piece", "other"],
                 "position": ["goalkeeper", "defender", "midfielder", "forward"],
-                "src": ["understat"],
+                "src": ["understat", "fotmob"],
             },
         },
         "teams": teams.names,

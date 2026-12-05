@@ -142,6 +142,11 @@ function coverageEnd() {
   return finished ? `the end of <b>${seasonLabel(last)}</b>` : "now";
 }
 
+function credit(source) {
+  const link = source.match(/^(.*) \((https:\/\/[^)\s]+)\)$/);
+  return link ? `<a href="${esc(link[2])}" rel="noopener">${esc(link[1])}</a>` : esc(source);
+}
+
 function renderIntro() {
   const stats = store.get("second-sight-stats", { played: 0, found: 0, questions: 0 });
   const meta = state.engine.data.meta;
@@ -153,6 +158,7 @@ function renderIntro() {
     ${stats.played ? `<div class="stats"><div><small>Played</small><span class="led">${stats.played}</span></div><div><small>Found</small><span class="led">${stats.found}</span></div><div><small>Avg questions</small><span class="led">${stats.found ? (stats.questions / stats.found).toFixed(1) : "–"}</span></div></div>` : ""}
   `;
   document.getElementById("coverage").textContent = `${meta.goals.toLocaleString("en-GB")} goals · up to ${formatYmd(meta.latestMatch)}`;
+  document.getElementById("credits").innerHTML = `Data: ${(meta.sources ?? []).map(credit).join(" · ")}`;
 }
 
 function formatYmd(n) {
