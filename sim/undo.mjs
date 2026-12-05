@@ -9,6 +9,7 @@ const click = (sel) => ev(`(document.querySelector(${JSON.stringify(sel)}).click
 const screen = () =>
   ev(`JSON.stringify({ q: document.querySelector(".question")?.textContent ?? null, goal: document.querySelector(".goal .player")?.textContent ?? null, board: document.getElementById("board").textContent.replace(/\\s+/g, " ").trim() })`);
 
+await browser.send("Network.setCacheDisabled", { cacheDisabled: true });
 await browser.goto(url);
 await ev(`window.__errors = []; window.addEventListener("error", (e) => window.__errors.push(e.message)); true`);
 let failures = 0;
