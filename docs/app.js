@@ -6,7 +6,7 @@ const thinkingPanel = document.getElementById("thinking");
 const thinkingToggle = document.getElementById("show-thinking");
 const eye = document.querySelector(".eye");
 
-const state = { engine: null, steps: [], p: null, move: null, phase: "intro", reveal: null };
+const state = { engine: null, steps: [], history: [], p: null, move: null, phase: "intro", reveal: null };
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 
@@ -190,7 +190,7 @@ function renderQuestion() {
       <button data-answer="3">Probably not</button>
       <button class="wide" data-answer="2">Don’t know</button>
     </div>
-    <div class="row"><button class="ghost" data-action="undo" ${state.steps.length ? "" : "disabled"}>↶ Undo</button><button class="ghost" data-action="restart">Start again</button></div>
+    <div class="row"><button class="ghost" data-action="undo" ${state.history.length ? "" : "disabled"}>↶ Undo</button><button class="ghost" data-action="restart">Start again</button></div>
   `;
 }
 
@@ -334,14 +334,20 @@ function finish(found) {
   state.reveal = { query: "", player: null, season: null, goal: null, focus: false };
 }
 
+function remember() {
+  state.history.push({ steps: [...state.steps], move: state.move, phase: state.phase });
+}
+
 function start() {
   state.steps = [];
+  state.history = [];
   state.p = posterior(state.engine, []);
   advance();
 }
 
 function answer(value) {
   const step = { kind: "question", id: state.move.question.id, answer: value };
+  remember();
   state.steps.push(step);
   applyStep(state.engine, state.p, step);
   advance();
@@ -354,16 +360,21 @@ function respondToGuess(kind) {
     return;
   }
   const step = { kind: "guess", goal: state.move.goal, answer: kind };
+  remember();
   state.steps.push(step);
   applyStep(state.engine, state.p, step);
   advance();
 }
 
 function undo() {
-  while (state.steps.length && state.steps.at(-1).kind === "guess") state.steps.pop();
-  if (state.phase === "question" && state.steps.length) state.steps.pop();
+  if ((state.phase !== "question" && state.phase !== "guess") || !state.history.length) return;
+  const previous = state.history.pop();
+  state.steps = previous.steps;
+  state.move = previous.move;
+  state.phase = previous.phase;
   state.p = posterior(state.engine, state.steps);
-  advance();
+  blink();
+  render();
 }
 
 app.addEventListener("click", (event) => {
@@ -403,10 +414,11 @@ app.addEventListener("change", (event) => {
 });
 
 document.addEventListener("keydown", (event) => {
-  if (state.phase !== "question" || event.target.matches("input, select")) return;
+  if (event.target.matches("input, select")) return;
+  if (event.key === "Backspace") return undo();
+  if (state.phase !== "question") return;
   const keys = { y: 0, p: 1, d: 2, "?": 2, u: 3, n: 4 };
   if (event.key in keys) answer(keys[event.key]);
-  if (event.key === "Backspace") undo();
 });
 
 thinkingToggle.checked = store.get("second-sight-thinking", false);
