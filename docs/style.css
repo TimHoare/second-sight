@@ -541,7 +541,7 @@ input::placeholder {
 
 .answer-check li {
   display: grid;
-  grid-template-columns: 22px 1fr;
+  grid-template-columns: 22px 1fr auto;
   gap: 8px;
   padding: 10px 0;
   border-bottom: 1px solid var(--line);
@@ -578,6 +578,38 @@ input::placeholder {
 }
 
 .answer-check .wrong .ca {
+  color: var(--coral);
+}
+
+.chance-note {
+  color: var(--muted);
+  font-size: 13px;
+  margin: -6px 0 14px;
+}
+
+.answer-check .chance {
+  text-align: right;
+  font: 500 13px/1.3 var(--mono);
+  white-space: nowrap;
+}
+
+.answer-check .chance span {
+  display: block;
+  color: var(--text);
+}
+
+.answer-check .chance small {
+  display: block;
+  margin-top: 3px;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.answer-check .chance .up {
+  color: var(--mint);
+}
+
+.answer-check .chance .down {
   color: var(--coral);
 }
 

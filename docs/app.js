@@ -1,4 +1,4 @@
-import { applyStep, checkAnswers, createEngine, describeGoal, narrowing, nextMove, posterior, questionCount, rankQuestions, seasonLabel, topGoals } from "./engine/engine.js";
+import { applyStep, checkAnswers, createEngine, describeGoal, goalChances, narrowing, nextMove, posterior, questionCount, rankQuestions, seasonLabel, topGoals } from "./engine/engine.js";
 
 const app = document.getElementById("app");
 const board = document.getElementById("board");
@@ -216,8 +216,31 @@ function renderGuess() {
 
 const MARKS = { match: "✓", wrong: "✗", unrecorded: "–", skipped: "–" };
 
+function chanceText(p) {
+  const pct = p * 100;
+  if (pct >= 99.95) return "100%";
+  if (pct >= 10) return `${pct.toFixed(0)}%`;
+  if (pct >= 1) return `${pct.toFixed(1)}%`;
+  if (pct >= 0.01) return `${pct.toFixed(2)}%`;
+  return "<0.01%";
+}
+
+function changeText(ratio) {
+  if (ratio >= 10) return `×${Math.round(ratio)}`;
+  if (ratio >= 0.1) return `×${ratio.toFixed(1)}`;
+  return `×${ratio.toPrecision(1)}`;
+}
+
+function chanceCell(chance) {
+  if (!chance) return "";
+  const ratio = chance.before > 0 ? chance.after / chance.before : 1;
+  const direction = ratio > 1.05 ? "up" : ratio < 0.95 ? "down" : "flat";
+  return `<div class="chance"><span>${chanceText(chance.after)}</span><small class="${direction}">${direction === "flat" ? "no change" : changeText(ratio)}</small></div>`;
+}
+
 function answerCheck(goal, won) {
   const { rows, wrong, unknown } = checkAnswers(state.engine, state.steps, goal);
+  const chances = goalChances(state.engine, state.steps, goal);
   const checked = rows.length - unknown - rows.filter((r) => r.verdict === "skipped").length;
   const matched = checked - wrong.length;
   const summary = !rows.length
@@ -230,9 +253,10 @@ function answerCheck(goal, won) {
   return `
     <h3 class="section-title">Your answers vs the data</h3>
     <p class="check-summary">${summary}</p>
+    ${rows.length ? `<p class="chance-note">The right column shows how likely I thought this goal was after each answer. I started at 1 in ${Math.round(1 / chances.start).toLocaleString("en-GB")}, and I guess once I reach ${Math.round(state.engine.guessThreshold * 100)}%.</p>` : ""}
     <ol class="answer-check">${rows
       .map(
-        (r) => `<li class="${r.verdict}"><span class="mark" aria-hidden="true">${MARKS[r.verdict]}</span><div><p class="cq"><b>Q${r.number}</b> ${esc(r.question)}</p><p class="ca">You said ${esc(r.answer)} · Data says ${esc(r.data)}</p></div></li>`,
+        (r, i) => `<li class="${r.verdict}"><span class="mark" aria-hidden="true">${MARKS[r.verdict]}</span><div><p class="cq"><b>Q${r.number}</b> ${esc(r.question)}</p><p class="ca">You said ${esc(r.answer)} · Data says ${esc(r.data)}</p></div>${chanceCell(chances.rows[i])}</li>`,
       )
       .join("")}</ol>`;
 }

@@ -571,6 +571,20 @@ export function narrowing(engine, steps) {
   return { fits, current: count, ruledOutLast: fits.length > 1 ? fits.at(-2) - count : 0, allButOne };
 }
 
+export function goalChances(engine, steps, goalIndex) {
+  const n = engine.data.goals.length;
+  const p = engine.prior ? Float64Array.from(engine.prior) : new Float64Array(n).fill(1);
+  normalise(p);
+  const start = p[goalIndex];
+  const rows = [];
+  for (const step of steps) {
+    const before = p[goalIndex];
+    applyStep(engine, p, step);
+    if (step.kind === "question") rows.push({ before, after: p[goalIndex] });
+  }
+  return { start, rows };
+}
+
 export function checkAnswers(engine, steps, goalIndex) {
   const rows = [];
   for (const step of steps) {
