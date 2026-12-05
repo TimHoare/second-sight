@@ -23,7 +23,7 @@ There are about 12,300 goals (own goals not included), so any yes/no strategy ne
 - **Understat** shot data for 2014/15 to 2024/25, via the [worldfootballR_data](https://github.com/JaseZiv/worldfootballR_data/releases/tag/understat_shots) archive.
 - **FotMob** shot data for 2025/26, via the [FPL-Core-Insights](https://github.com/olbauday/FPL-Core-Insights) dataset. Seasons are only added once they finish, by adding them to `FCI_SEASONS`.
 - **[openfootball](https://github.com/openfootball/england)** results and goal lists, to check scores and place own goals.
-- **Player positions** from the [vaastav/Fantasy-Premier-League](https://github.com/vaastav/Fantasy-Premier-League) archive, and from FPL-Core-Insights for newer seasons.
+- **Player positions** from Transfermarkt lineups, via [transfermarkt-datasets](https://github.com/dcaribou/transfermarkt-datasets). Each scorer gets the position they started in most often for their club that season, so Trossard is a winger (a forward), and Milner is a full-back in 2016/17.
 
 For 2025/26 and later seasons:
 

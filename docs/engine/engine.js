@@ -21,6 +21,8 @@ const DERBIES = [
 ];
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 const POSITIONS = ["goalkeeper", "defender", "midfielder", "forward"];
+const POSITION_NOTES = ["", "", " (Wingers count as forwards.)", " (Wingers count as forwards.)"];
+const ROLE = { centreBack: 1, winger: 6, centreForward: 7 };
 const UNKNOWN = 2;
 
 export const seasonLabel = (s) => `${s}/${String((s + 1) % 100).padStart(2, "0")}`;
@@ -95,6 +97,7 @@ export function decode(raw) {
       playerGoalsInMatch: g.pg[i],
       playerGoalNumber: g.pn[i],
       position: g.pos[i],
+      role: g.role?.[i] ?? -1,
       source: g.src[i],
       teamFinish: finish.get(`${season}:${team}`),
       oppFinish: finish.get(`${season}:${opponent}`),
@@ -228,8 +231,11 @@ function buildQuestions(data) {
   q("second-goal", "scorer", "strict", "Had the scorer already scored earlier in that match?", (g) => when(g.playerGoalNumber >= 1, g.playerGoalNumber >= 2));
   POSITIONS.forEach((name, code) => {
     if (code === 0) return;
-    q(`pos:${code}`, "scorer", "fuzzy", `Was the scorer a ${name}?`, (g) => when(g.position >= 0, g.position === code));
+    q(`pos:${code}`, "scorer", "fuzzy", `Was the scorer a ${name}?${POSITION_NOTES[code]}`, (g) => when(g.position >= 0, g.position === code));
   });
+  q("role:centre-back", "scorer", "fuzzy", "Was the scorer a centre-back?", (g) => when(g.role >= 0, g.role === ROLE.centreBack));
+  q("role:winger", "scorer", "fuzzy", "Was the scorer a winger?", (g) => when(g.role >= 0, g.role === ROLE.winger));
+  q("role:striker", "scorer", "fuzzy", "Was the scorer a centre-forward (a striker)?", (g) => when(g.role >= 0, g.role === ROLE.centreForward));
   q("pos:0", "scorer", "strict", "Was it scored by a goalkeeper?", (g) => when(g.position >= 0, g.position === 0));
   q("season-20", "scorer", "fuzzy", "Did the scorer get 20 or more league goals that season?", (g) => when(g.seasonComplete, g.playerSeasonGoals >= 20));
   q("season-10", "scorer", "fuzzy", "Did the scorer get 10 or more league goals that season?", (g) => when(g.seasonComplete, g.playerSeasonGoals >= 10));

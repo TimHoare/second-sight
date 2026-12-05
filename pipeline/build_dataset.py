@@ -7,7 +7,7 @@ import unicodedata
 import urllib.error
 import urllib.request
 from collections import Counter, defaultdict
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 
 import pandas as pd
@@ -18,12 +18,12 @@ RAW = ROOT / "data" / "raw"
 OUT = ROOT / "docs" / "data" / "goals.json"
 
 UNDERSTAT_RDS_URL = "https://github.com/JaseZiv/worldfootballR_data/releases/download/understat_shots/epl_shot_data.rds"
-FPL_BASE = "https://raw.githubusercontent.com/vaastav/Fantasy-Premier-League/master/data"
-FPL_SEASONS = ["2016-17", "2017-18", "2018-19", "2019-20", "2020-21", "2021-22", "2022-23", "2023-24", "2024-25"]
 LAST_TRUSTED_MIRROR_SEASON = 2024
 FCI_BASE = "https://raw.githubusercontent.com/olbauday/FPL-Core-Insights/main/data"
 FCI_SEASONS = [2025]
 OPENFOOTBALL_BASE = "https://raw.githubusercontent.com/openfootball/england/master"
+TRANSFERMARKT_BASE = "https://pub-e682421888d945d684bcae8890b0ec20.r2.dev/data"
+TRANSFERMARKT_FILES = ["games", "game_lineups"]
 
 TEAM_ALIASES = {
     "Manchester City": "Man City",
@@ -68,8 +68,25 @@ LAST_ACTION = {
     "Standard": 7,
 }
 LAST_ACTION_OTHER = 8
-POSITION = {1: 0, 2: 1, 3: 2, 4: 3}
-FCI_POSITION = {"Goalkeeper": 0, "Defender": 1, "Midfielder": 2, "Forward": 3}
+ROLES = ["goalkeeper", "centre-back", "full-back", "central midfielder", "attacking midfielder", "wide midfielder", "winger", "centre-forward"]
+ROLE_GROUP = [0, 1, 1, 2, 2, 2, 3, 3]
+TRANSFERMARKT_ROLE = {
+    "Goalkeeper": 0,
+    "Centre-Back": 1,
+    "Left-Back": 2,
+    "Right-Back": 2,
+    "Defensive Midfield": 3,
+    "Central Midfield": 3,
+    "midfield": 3,
+    "Attacking Midfield": 4,
+    "Left Midfield": 5,
+    "Right Midfield": 5,
+    "Left Winger": 6,
+    "Right Winger": 6,
+    "Centre-Forward": 7,
+    "Second Striker": 7,
+}
+TRANSFERMARKT_NAMES = {"José Holebas": "Jose Cholevas", "Sávio": "Savinho", "Yehor Yarmoliuk": "Yegor Yarmolyuk"}
 FCI_SITUATION = {"assisted": 0, "regular": 0, "fast-break": 0, "corner": 1, "set-piece": 2, "throw-in-set-piece": 2, "free-kick": 3, "penalty": 4}
 FCI_BODY = {"right-foot": 0, "left-foot": 1, "head": 2, "other": 3}
 POINT_DEDUCTIONS = {2023: {"Everton": 8, "Nottingham Forest": 4}}
@@ -119,7 +136,7 @@ SOURCES = [
     "Understat to 2024/25 (https://github.com/JaseZiv/worldfootballR_data)",
     "FotMob from 2025/26, via FPL-Core-Insights (https://github.com/olbauday/FPL-Core-Insights)",
     "openfootball (https://github.com/openfootball/england)",
-    "FPL positions (https://github.com/vaastav/Fantasy-Premier-League)",
+    "Transfermarkt lineup positions, via transfermarkt-datasets (https://github.com/dcaribou/transfermarkt-datasets)",
 ]
 
 
@@ -131,7 +148,7 @@ def team(name):
 def norm(name):
     text = unicodedata.normalize("NFKD", name)
     text = "".join(c for c in text if not unicodedata.combining(c))
-    text = text.replace("ø", "o").replace("Ø", "O").replace("ß", "ss").replace("ł", "l").replace("đ", "d")
+    text = text.replace("ø", "o").replace("ı", "i").replace("Ø", "O").replace("ß", "ss").replace("ł", "l").replace("đ", "d")
     return re.sub(r"[^a-z ]", "", text.lower().replace("-", " ")).split()
 
 
@@ -152,11 +169,8 @@ def download(url, path, refresh, optional=False):
 
 def fetch_sources(refresh):
     download(UNDERSTAT_RDS_URL, RAW / "epl_shot_data.rds", refresh)
-    download(f"{FPL_BASE}/master_team_list.csv", RAW / "fpl" / "master_team_list.csv", refresh)
-    for season in FPL_SEASONS:
-        download(f"{FPL_BASE}/{season}/players_raw.csv", RAW / "fpl" / f"players_raw_{season}.csv", refresh)
-        if season >= "2019-20":
-            download(f"{FPL_BASE}/{season}/teams.csv", RAW / "fpl" / f"teams_{season}.csv", refresh)
+    for name in TRANSFERMARKT_FILES:
+        download(f"{TRANSFERMARKT_BASE}/{name}.csv.gz", RAW / "transfermarkt" / f"{name}.csv.gz", refresh)
     for season in FCI_SEASONS:
         key = f"{season}-{season + 1}"
         folder = RAW / "fci" / key
@@ -531,7 +545,6 @@ def build_from_fci(season, teams, players, existing_goals, existing_matches):
                     "bf": before[e["side"]],
                     "ba": before[1 - e["side"]],
                     "src": 1,
-                    "pos": FCI_POSITION.get(row["position"], -1),
                 }
             )
         if score != [hg, ag]:
@@ -543,40 +556,6 @@ def build_from_fci(season, teams, players, existing_goals, existing_matches):
     stats["goals"] = len(goals)
     stats["openfootball matches"] = sum(1 for m in matches if (teams.names[m["home"]], teams.names[m["away"]]) in openfootball)
     return matches, goals, stats, chosen
-
-
-def load_fpl_teams():
-    by_season = defaultdict(dict)
-    with open(RAW / "fpl" / "master_team_list.csv") as f:
-        for row in csv.DictReader(f):
-            by_season[row["season"]][int(row["team"])] = team(row["team_name"])
-    for season in FPL_SEASONS:
-        path = RAW / "fpl" / f"teams_{season}.csv"
-        if path.exists():
-            with open(path) as f:
-                for row in csv.DictReader(f):
-                    by_season[season][int(row["id"])] = team(row["name"])
-    return by_season
-
-
-def load_fpl_players():
-    fpl_teams = load_fpl_teams()
-    rows = []
-    for season in FPL_SEASONS:
-        with open(RAW / "fpl" / f"players_raw_{season}.csv", encoding="utf-8") as f:
-            for row in csv.DictReader(f):
-                rows.append(
-                    {
-                        "season": int(season[:4]),
-                        "team": fpl_teams[season].get(int(row["team"])),
-                        "full": norm(f'{row["first_name"]} {row["second_name"]}'),
-                        "first": norm(row["first_name"]),
-                        "second": norm(row["second_name"]),
-                        "web": norm(row["web_name"]),
-                        "pos": POSITION.get(int(row["element_type"]), -1),
-                    }
-                )
-    return rows
 
 
 def name_score(understat, cand):
@@ -596,54 +575,97 @@ def name_score(understat, cand):
     return 0
 
 
+def load_transfermarkt():
+    games = pd.read_csv(RAW / "transfermarkt" / "games.csv.gz", usecols=["game_id", "competition_id", "season", "date", "home_club_id", "away_club_id", "home_club_goals", "away_club_goals"])
+    games = games[games.competition_id == "GB1"]
+    lineups = pd.read_csv(RAW / "transfermarkt" / "game_lineups.csv.gz", usecols=["game_id", "player_id", "club_id", "player_name", "type", "position"], dtype={"position": str})
+    lineups = lineups[lineups.game_id.isin(games.game_id) & lineups.position.isin(TRANSFERMARKT_ROLE.keys())]
+    lineups = lineups.merge(games[["game_id", "season"]], on="game_id")
+    return games, lineups
+
+
+def season_roles(lineups):
+    roles = {}
+    for starting in (False, True):
+        rows = lineups[lineups.type == "starting_lineup"] if starting else lineups
+        for (player_id, season), positions in rows.groupby(["player_id", "season"]).position:
+            roles[(player_id, season)] = TRANSFERMARKT_ROLE[positions.value_counts().index[0]]
+    return roles
+
+
+def transfermarkt_name_score(ours, theirs):
+    a, b = set(ours), set(theirs)
+    if a == b or "".join(ours) == "".join(theirs):
+        return 4
+    if a <= b or b <= a:
+        return 3
+    if ours[-1] == theirs[-1]:
+        return 2
+    if ours[-1] in b or theirs[-1] in a:
+        return 1.5
+    return 0
+
+
 def assign_positions(goals, players, teams, matches):
-    fpl = load_fpl_players()
-    by_season_team = defaultdict(list)
-    by_season = defaultdict(list)
-    for r in fpl:
-        by_season_team[(r["season"], r["team"])].append(r)
-        by_season[r["season"]].append(r)
+    games, lineups = load_transfermarkt()
+    by_day = defaultdict(list)
+    for game in games.itertuples():
+        by_day[int(game.date.replace("-", ""))].append(game)
+    votes = defaultdict(Counter)
+    for m in matches:
+        for game in by_day[m["date"]]:
+            if (game.home_club_goals, game.away_club_goals) == (m["hg"], m["ag"]):
+                votes[m["home"]][game.home_club_id] += 1
+                votes[m["away"]][game.away_club_id] += 1
+    club = {t: v.most_common(1)[0][0] for t, v in votes.items()}
+    game_by_key = {(int(g.date.replace("-", "")), g.home_club_id, g.away_club_id): g.game_id for g in games.itertuples()}
 
-    def best(cands, tokens):
-        scored = sorted(((name_score(tokens, c), c["pos"]) for c in cands), reverse=True)
-        if not scored or scored[0][0] < 2:
-            return None
-        top = scored[0][0]
-        positions = {pos for s, pos in scored if s == top}
-        return positions.pop() if len(positions) == 1 else None
+    def find_game(m):
+        day = date(m["date"] // 10000, m["date"] // 100 % 100, m["date"] % 100)
+        for shift in (0, -1, 1):
+            key = (int((day + timedelta(days=shift)).strftime("%Y%m%d")), club.get(m["home"]), club.get(m["away"]))
+            if key in game_by_key:
+                return game_by_key[key]
+        return None
 
-    position_by_player_season = {}
+    squads = defaultdict(list)
+    for row in lineups.itertuples():
+        squads[(row.game_id, row.club_id)].append((norm(row.player_name), row.player_id, row.position))
+    roles = season_roles(lineups)
+    stats = Counter()
+    known = defaultdict(dict)
     for g in goals:
         m = matches[g["m"]]
         season = season_of(m["date"])
-        team_name = teams.names[m["home"] if g["side"] == 0 else m["away"]]
-        key = (g["p"], season)
-        if key in position_by_player_season:
+        game = find_game(m)
+        name = players.names[g["p"]]
+        tokens = norm(TRANSFERMARKT_NAMES.get(name, name))
+        best = None
+        sides = [m["home"], m["away"]] if g["side"] == 0 else [m["away"], m["home"]]
+        for team_index, bonus in zip(sides, (0.5, 0)):
+            for their_tokens, player_id, position in squads.get((game, club.get(team_index)), []):
+                score = transfermarkt_name_score(tokens, their_tokens)
+                if score >= 1.5 and (best is None or score + bonus > best[0]):
+                    best = (score + bonus, player_id, position)
+        if best is None:
+            g["role"] = -1
             continue
-        tokens = norm(players.names[g["p"]])
-        pos = best(by_season_team.get((season, team_name), []), tokens)
-        if pos is None:
-            pos = best(by_season.get(season, []), tokens)
-        position_by_player_season[key] = pos
-
-    seasons_by_player = defaultdict(dict)
-    for (p, season), pos in position_by_player_season.items():
-        if pos is not None:
-            seasons_by_player[p][season] = pos
-    stats = Counter()
+        g["role"] = roles.get((best[1], season), TRANSFERMARKT_ROLE[best[2]])
+        known[g["p"]][season] = g["role"]
+        stats["lineup"] += 1
     for g in goals:
-        season = season_of(matches[g["m"]]["date"])
-        known = seasons_by_player.get(g["p"], {})
-        if season in known:
-            g["pos"] = known[season]
-            stats["direct"] += 1
-        elif known:
-            nearest = min(known, key=lambda s: abs(s - season))
-            g["pos"] = known[nearest]
+        if g["role"] >= 0:
+            continue
+        seasons = known.get(g["p"])
+        if seasons:
+            season = season_of(matches[g["m"]]["date"])
+            g["role"] = seasons[min(seasons, key=lambda s: abs(s - season))]
             stats["nearest_season"] += 1
         else:
-            g["pos"] = -1
             stats["unknown"] += 1
+    for g in goals:
+        g["pos"] = ROLE_GROUP[g["role"]] if g["role"] >= 0 else -1
+    stats["clubs"] = len(club)
     return stats
 
 
@@ -701,8 +723,6 @@ def main():
     cutoff = max(m["date"] for m in matches)
     print(f"understat archive: {len(matches)} matches, {len(goals)} goals, last match {cutoff}")
 
-    position_stats = assign_positions(goals, players, teams, matches)
-    print(f"positions: {dict(position_stats)}")
     known_players = set(players.names)
     for season in FCI_SEASONS:
         new_matches, new_goals, stats, chosen = build_from_fci(season, teams, players, goals, matches)
@@ -710,6 +730,8 @@ def main():
         goals.extend(new_goals)
         names = Counter(chosen.values())
         print(f"fotmob {season}: {dict(stats)}; scorers matched to earlier seasons {sum(1 for n in names if n in known_players)}, new {sum(1 for n in names if n not in known_players)}")
+    position_stats = assign_positions(goals, players, teams, matches)
+    print(f"positions: {dict(position_stats)}")
     goals.sort(key=lambda g: (matches[g["m"]]["date"], g["m"], g["bf"] + g["ba"]))
     current_season = season_of(max(m["date"] for m in matches))
     tables = league_tables(matches, teams, current_season)
@@ -728,6 +750,7 @@ def main():
                 "body": ["right foot", "left foot", "head", "other"],
                 "lastAction": ["pass", "cross", "through ball", "dribble", "rebound", "knock-down", "chipped pass", "set piece", "other"],
                 "position": ["goalkeeper", "defender", "midfielder", "forward"],
+                "role": ROLES,
                 "src": ["understat", "fotmob"],
             },
         },
@@ -742,7 +765,7 @@ def main():
         },
         "tables": tables,
         "teamInfo": [dict(zip(["fullName", "region", "kit", "stripes"], TEAM_INFO[name])) for name in teams.names],
-        "goals": columnar(goals, ["m", "side", "min", "per", "clock", "p", "ast", "sit", "body", "la", "xg", "x", "y", "bf", "ba", "pg", "pn", "pos", "src"]),
+        "goals": columnar(goals, ["m", "side", "min", "per", "clock", "p", "ast", "sit", "body", "la", "xg", "x", "y", "bf", "ba", "pg", "pn", "pos", "role", "src"]),
     }
     remap = {old: new for new, old in enumerate(keep_matches)}
     payload["goals"]["m"] = [remap[m] for m in payload["goals"]["m"]]
